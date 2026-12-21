@@ -1,45 +1,132 @@
 name: CI
 
+# One workflow for every check. It replaces the old ci.yml + pr-quality.yml
+# pair, which ran overlapping jobs on every PR.
+#
+# - Pull requests only run the jobs whose paths changed (see `changes`).
+# - Pushes to main always run everything, so main is fully verified.
+# - Branch protection should require the single "CI result" check: it passes
+#   when every job that ran passed and treats skipped jobs as fine.
+
 on:
   push:
     branches: ["main"]
   pull_request:
 
-jobs:
-  validate:
-    runs-on: ubuntu-latest
+permissions:
+  contents: read
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  # Never cancel runs on main: each merge commit should get its own result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TURBO_TELEMETRY_DISABLED: "1"
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      web: ${{ github.event_name == 'push' || steps.filter.outputs.web == 'true' }}
+      api: ${{ github.event_name == 'push' || steps.filter.outputs.api == 'true' }}
+      mobile: ${{ github.event_name == 'push' || steps.filter.outputs.mobile == 'true' }}
     steps:
       - uses: actions/checkout@v5
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v5
+      - uses: dorny/paths-filter@v3
+        id: filter
         with:
-          node-version: 22
+          filters: |
+            workspace: &workspace
+              - package.json
+              - pnpm-lock.yaml
+              - pnpm-workspace.yaml
+              - turbo.json
+              - .npmrc
+              - .nvmrc
+              - .github/workflows/ci.yml
+            web:
+              - *workspace
+              - apps/web/**
+              - packages/**
+            api:
+              - apps/api/**
+              - scripts/run-maven.cjs
+              - .github/workflows/ci.yml
+            mobile:
+              - apps/mobile/**
+              - .github/workflows/ci.yml
+
+  web:
+    name: Web and shared packages
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
+      # Fails if package.json and pnpm-lock.yaml disagree, instead of quietly
+      # resolving new versions on the runner.
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      # `@weunite/web...` is the web app plus every workspace package it
+      # depends on; contracts is listed on its own until web imports it.
+      - name: Lint, typecheck, test and build
+        run: >-
+          pnpm exec turbo run lint typecheck test build
+          --filter=@weunite/web...
+          --filter=@weunite/contracts
 
-      - name: Setup Java
-        uses: actions/setup-java@v5
+  api:
+    name: API
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
           # Caches ~/.m2, including the Maven distribution the wrapper
-          # downloads. Without it every run fetches Maven and all plugins from
-          # Maven Central, and a single failed download fails the whole job.
+          # downloads, so a flaky Maven Central download can't fail the job.
           cache: maven
           cache-dependency-path: |
             apps/api/pom.xml
             apps/api/.mvn/wrapper/maven-wrapper.properties
+      # spotless:check is the API's lint. `verify` compiles, runs the whole
+      # test suite (H2 in PostgreSQL mode, see src/test/resources, so no
+      # database service is needed) and packages the jar. mvnw is not
+      # committed as executable, hence `sh`.
+      - name: Lint, test and package
+        run: sh ./mvnw -B -ntp spotless:check verify
 
-      # The mobile package's lint/typecheck/test/build scripts all shell out to
-      # `flutter`, so without this the whole job fails at @weunite/mobile#lint
-      # with "flutter: not found".
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+  mobile:
+    name: Mobile
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
         # Pinned: an unpinned `stable` picked up Flutter 3.50, which deprecates
         # package:flutter/material.dart, and `flutter analyze` fails on those
         # infos. Bump this together with the material_ui migration.
@@ -47,28 +134,74 @@ jobs:
           channel: stable
           flutter-version: 3.47.4
           cache: true
-
-      - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
-
       - name: Fetch Flutter packages
         run: flutter pub get
-        working-directory: apps/mobile
-
-      - name: Lint
-        run: pnpm lint
-
-      - name: Typecheck
-        run: pnpm typecheck
-
+      - name: Analyze
+        run: flutter analyze
+      # The APK build needs a full Android SDK/NDK that this runner image does
+      # not provide. Build it locally or from a dedicated release workflow -
+      # see MOBILE_TESTING.md.
       - name: Test
-        run: pnpm test
+        run: flutter test
 
-      # The mobile package is covered above by lint, typecheck and its test
-      # suite. Its `build` script produces an Android APK, which needs a full
-      # Android SDK/NDK that this runner image does not provide (Flutter reports
-      # "No Android SDK found" even with ANDROID_HOME exported, and
-      # setup-android@v3 fails on its own sdkmanager call). Build the APK
-      # locally or from a dedicated release workflow - see MOBILE_TESTING.md.
-      - name: Build
-        run: pnpm exec turbo run build --filter=!@weunite/mobile
+  ci-result:
+    name: CI result
+    needs: [changes, web, api, mobile]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check job results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for result in $RESULTS; do
+            case "$result" in
+              success|skipped) ;;
+              *) echo "::error::A required job ended with '$result'."; exit 1 ;;
+            esac
+          done
+
+  copilot-review:
+    name: Request Copilot review
+    needs: ci-result
+    # Fork PRs get a read-only token, so only same-repo PRs can request it.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const reviewer = "github-copilot";
+            const { owner, repo } = context.repo;
+            const pull_number = context.payload.pull_request.number;
+
+            const { data: reviews } = await github.rest.pulls.listReviews({
+              owner,
+              repo,
+              pull_number,
+              per_page: 100,
+            });
+            const approved = reviews.some(
+              (r) => r.user?.login === reviewer && r.state?.toUpperCase() === "APPROVED",
+            );
+            if (approved) {
+              core.info("Copilot has already approved this PR.");
+              return;
+            }
+
+            try {
+              await github.rest.pulls.requestReviewers({
+                owner,
+                repo,
+                pull_number,
+                reviewers: [reviewer],
+              });
+              core.info("Requested Copilot review.");
+            } catch (error) {
+              core.warning(`Could not request Copilot review: ${error.message}`);
+            }
