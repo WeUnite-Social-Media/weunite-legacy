@@ -35,8 +35,6 @@ buildNumber.properties
 
 # Runtime / local planning
 tmp/
-uploads/*
-!apps/api/uploads/.gitkeep
 
 # Environment
 .env

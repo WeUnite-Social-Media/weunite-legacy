@@ -32,8 +32,6 @@ public class SecurityConfig {
                     .permitAll()
                     .requestMatchers("/ws")
                     .permitAll()
-                    .requestMatchers("/uploads/**")
-                    .permitAll()
 
                     // Auth endpoints
                     .requestMatchers(HttpMethod.POST, "/api/auth/login")
