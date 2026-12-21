@@ -22,7 +22,8 @@ This package owns the Spring Boot backend in `apps/api`.
 - `src/main/java/com/weunite/api/common/*`: shared backend infrastructure.
 - `src/main/java/com/weunite/api/*`: feature modules.
 - `src/main/resources/db/migration/*`: versioned database migrations.
-- `src/main/resources/application.properties`: runtime configuration.
+- `src/main/resources/application.properties`: runtime configuration (dev defaults).
+- `src/main/resources/application-prod.properties`: production overrides, active with `SPRING_PROFILES_ACTIVE=prod`; see `docs/architecture/production-profile.md`.
 - `pom.xml`: Java build and plugin setup.
 
 ## Working rules
@@ -33,6 +34,8 @@ This package owns the Spring Boot backend in `apps/api`.
 - Keep runtime configuration environment-driven; local PostgreSQL support should flow through app properties and env defaults instead of hardcoded machine-specific values.
 - Keep production/runtime schema ownership in Flyway migrations; Hibernate should validate mapped schema rather than mutate it at startup.
 - Keep backend source comments and admin-facing response text ASCII-safe or valid UTF-8; do not commit mojibake.
+- Store media in Cloudinary through `common/storage`; do not write to or serve a local `uploads/` folder.
+- Keep `/ws` origins tied to `app.cors.allowed-origins`; never reopen it with `*`.
 - Prefer repository-backed calculations for dashboard and moderation summaries when historical accuracy matters instead of heuristic constants.
 - Preserve existing HTTP contracts unless a product/API change is explicit.
 - Do not recreate root-level package-by-layer buckets such as `controller`, `dto`, `mapper`, `repository`, `service`, or `exceptions`.

@@ -1,8 +1,10 @@
 package com.weunite.api.common.config;
 
 import com.weunite.api.chat.service.ChatSubscriptionAuthorizer;
+import java.util.Arrays;
 import java.util.Collections;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
@@ -28,6 +30,11 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
   @Autowired private ChatSubscriptionAuthorizer chatSubscriptionAuthorizer;
 
+  // Same list as CORS: browsers may only open /ws from the web origins we trust. Native clients
+  // (the Flutter app) send no Origin header, which Spring's same-origin check lets through.
+  @Value("${app.cors.allowed-origins}")
+  private String[] allowedOrigins;
+
   @Override
   public void configureMessageBroker(MessageBrokerRegistry config) {
     config.enableSimpleBroker("/topic", "/queue");
@@ -37,9 +44,19 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
   @Override
   public void registerStompEndpoints(StompEndpointRegistry registry) {
-    registry.addEndpoint("/ws").setAllowedOriginPatterns("*").withSockJS();
+    registry.addEndpoint("/ws").setAllowedOrigins(resolvedAllowedOrigins()).withSockJS();
     // ERROR frames echo the rejected frame's receipt (see StompErrorHandler).
     registry.setErrorHandler(new StompErrorHandler());
+  }
+
+  String[] resolvedAllowedOrigins() {
+    if (allowedOrigins == null) {
+      return new String[0];
+    }
+    return Arrays.stream(allowedOrigins)
+        .map(String::trim)
+        .filter(origin -> !origin.isEmpty())
+        .toArray(String[]::new);
   }
 
   @Override
