@@ -35,6 +35,7 @@ This package owns the Spring Boot backend in `apps/api`.
 - Keep backend source comments and admin-facing response text ASCII-safe or valid UTF-8; do not commit mojibake.
 - Prefer repository-backed calculations for dashboard and moderation summaries when historical accuracy matters instead of heuristic constants.
 - Preserve existing HTTP contracts unless a product/API change is explicit.
+- Take the caller's identity from the token only: inject it with `@CurrentUserId` (`common/security/web`) and never accept the caller's own id in a path, query parameter or body for new routes. Declare access on the handler with `@PreAuthorize` (`isAuthenticated()`, `hasRole('ADMIN')`); `SecurityConfig` only lists public and admin-only paths.
 - Do not recreate root-level package-by-layer buckets such as `controller`, `dto`, `mapper`, `repository`, `service`, or `exceptions`.
 - Add deeper `AGENTS.md` files only for backend feature modules with real ownership or non-obvious maintenance rules.
 

@@ -2,6 +2,7 @@ package com.weunite.api.follow.controller;
 
 import com.weunite.api.common.response.ResponseDTO;
 import com.weunite.api.common.security.service.AuthenticatedUserService;
+import com.weunite.api.common.security.web.CurrentUserId;
 import com.weunite.api.follow.dto.FollowDTO;
 import com.weunite.api.follow.dto.MutualFollowersDTO;
 import com.weunite.api.follow.exception.FollowNotFoundException;
@@ -10,6 +11,7 @@ import com.weunite.api.follow.service.PrivateAccountGuard;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
@@ -31,6 +33,11 @@ public class FollowController {
     this.authenticatedUserService = authenticatedUserService;
   }
 
+  /**
+   * @deprecated Use {@code POST /api/follow/followAndUnfollow/{followedId}}; the caller's id now
+   *     comes from the token.
+   */
+  @Deprecated
   @PostMapping("/followAndUnfollow/{followerId}/{followedId}")
   public ResponseEntity<ResponseDTO<FollowDTO>> followAndUnfollow(
       @AuthenticationPrincipal Jwt jwt,
@@ -98,6 +105,11 @@ public class FollowController {
     return ResponseEntity.status(HttpStatus.OK).body(result);
   }
 
+  /**
+   * @deprecated Use {@code PUT /api/follow/accept/{followerId}}; the caller's id now comes from the
+   *     token.
+   */
+  @Deprecated
   @PutMapping("/accept/{followerId}/{followedId}")
   public ResponseEntity<ResponseDTO<FollowDTO>> acceptFollowRequest(
       @AuthenticationPrincipal Jwt jwt,
@@ -109,6 +121,11 @@ public class FollowController {
     return ResponseEntity.status(HttpStatus.OK).body(result);
   }
 
+  /**
+   * @deprecated Use {@code PUT /api/follow/decline/{followerId}}; the caller's id now comes from
+   *     the token.
+   */
+  @Deprecated
   @PutMapping("/decline/{followerId}/{followedId}")
   public ResponseEntity<ResponseDTO<FollowDTO>> declineFollowRequest(
       @AuthenticationPrincipal Jwt jwt,
@@ -118,5 +135,28 @@ public class FollowController {
     ResponseDTO<FollowDTO> result =
         followService.declineFollowRequest(followerId, authenticatedFollowedId);
     return ResponseEntity.status(HttpStatus.OK).body(result);
+  }
+
+  @PreAuthorize("isAuthenticated()")
+  @PostMapping("/followAndUnfollow/{followedId}")
+  public ResponseEntity<ResponseDTO<FollowDTO>> toggleMyFollow(
+      @CurrentUserId Long userId, @PathVariable Long followedId) {
+    return ResponseEntity.ok(followService.followAndUnfollow(userId, followedId));
+  }
+
+  /** Accepts a pending request from {@code followerId} to follow the caller. */
+  @PreAuthorize("isAuthenticated()")
+  @PutMapping("/accept/{followerId}")
+  public ResponseEntity<ResponseDTO<FollowDTO>> acceptMyFollowRequest(
+      @CurrentUserId Long userId, @PathVariable Long followerId) {
+    return ResponseEntity.ok(followService.acceptFollowRequest(followerId, userId));
+  }
+
+  /** Declines a pending request from {@code followerId} to follow the caller. */
+  @PreAuthorize("isAuthenticated()")
+  @PutMapping("/decline/{followerId}")
+  public ResponseEntity<ResponseDTO<FollowDTO>> declineMyFollowRequest(
+      @CurrentUserId Long userId, @PathVariable Long followerId) {
+    return ResponseEntity.ok(followService.declineFollowRequest(followerId, userId));
   }
 }

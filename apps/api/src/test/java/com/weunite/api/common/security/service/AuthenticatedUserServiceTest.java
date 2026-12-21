@@ -172,4 +172,23 @@ class AuthenticatedUserServiceTest {
     accessor.setSessionAttributes(attributes);
     return accessor;
   }
+
+  @Test
+  @DisplayName("Should fall back to the token id when no legacy id is sent, and check it when sent")
+  void requireMatchingUserIdIfPresentUsesTokenId() {
+    authenticatedUserService = new AuthenticatedUserService(userRepository);
+
+    Jwt jwt =
+        Jwt.withTokenValue("token")
+            .header("alg", "none")
+            .subject("test-user")
+            .claim("id", "15")
+            .build();
+
+    assertEquals(15L, authenticatedUserService.requireMatchingUserIdIfPresent(jwt, null));
+    assertEquals(15L, authenticatedUserService.requireMatchingUserIdIfPresent(jwt, 15L));
+    assertThrows(
+        ForbiddenException.class,
+        () -> authenticatedUserService.requireMatchingUserIdIfPresent(jwt, 16L));
+  }
 }

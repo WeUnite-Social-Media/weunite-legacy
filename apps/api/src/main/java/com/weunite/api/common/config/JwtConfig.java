@@ -24,9 +24,13 @@ import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 
 @Configuration
 public class JwtConfig {
+
+  /** JWT claim that carries the user's role names, as issued by {@code JwtService}. */
+  public static final String ROLE_CLAIM = "role";
 
   @Value("${jwt.public.key}")
   private String jwtPublicKeyBase64Env;
@@ -95,8 +99,18 @@ public class JwtConfig {
         .build();
   }
 
+  /**
+   * Maps each entry of the {@code role} claim to an exact {@code ROLE_<name>} authority, so {@code
+   * ["ADMIN"]} becomes {@code ROLE_ADMIN} and {@code hasRole('ADMIN')} matches it and nothing else.
+   */
   @Bean
   public JwtAuthenticationConverter jwtAuthenticationConverter() {
-    return new JwtAuthenticationConverter();
+    JwtGrantedAuthoritiesConverter authoritiesConverter = new JwtGrantedAuthoritiesConverter();
+    authoritiesConverter.setAuthoritiesClaimName(ROLE_CLAIM);
+    authoritiesConverter.setAuthorityPrefix("ROLE_");
+
+    JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+    converter.setJwtGrantedAuthoritiesConverter(authoritiesConverter);
+    return converter;
   }
 }

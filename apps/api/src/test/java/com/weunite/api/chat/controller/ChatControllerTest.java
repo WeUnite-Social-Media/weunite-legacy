@@ -44,7 +44,7 @@ class ChatControllerTest {
     MockMultipartFile file =
         new MockMultipartFile("file", "photo.png", "image/png", "image-content".getBytes());
 
-    when(authenticatedUserService.requireMatchingUserId(jwt, 5L)).thenReturn(5L);
+    when(authenticatedUserService.requireMatchingUserIdIfPresent(jwt, 5L)).thenReturn(5L);
     when(cloudinaryService.uploadChatAttachment(file, 11L, 5L))
         .thenReturn("https://cdn.example/chat/photo.png");
 
@@ -63,7 +63,7 @@ class ChatControllerTest {
     Jwt jwt = mock(Jwt.class);
     MockMultipartFile file = new MockMultipartFile("file", "empty.txt", "text/plain", new byte[0]);
 
-    when(authenticatedUserService.requireMatchingUserId(jwt, 5L)).thenReturn(5L);
+    when(authenticatedUserService.requireMatchingUserIdIfPresent(jwt, 5L)).thenReturn(5L);
 
     ResponseEntity<?> response = chatController.uploadFile(jwt, file, 11L, 5L);
 
