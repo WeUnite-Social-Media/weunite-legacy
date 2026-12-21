@@ -28,10 +28,8 @@ export const useNotificationRealtime = (userId?: number) => {
           return;
         }
 
-        queryClient.invalidateQueries({
-          queryKey: notificationKeys.list(userId),
-          refetchType: "active",
-        });
+        // The list is paginated: the notification is already on top of the first page, and
+        // refetching it would reload every loaded page. Only the counter is revalidated.
         queryClient.invalidateQueries({
           queryKey: notificationKeys.unreadCount(userId),
           refetchType: "active",

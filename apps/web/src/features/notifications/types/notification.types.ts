@@ -30,6 +30,16 @@ export interface Notification {
   createdAt: string;
 }
 
+/** `GET /notifications/user/{id}/page`: same envelope as the paged comments. */
+export interface NotificationPage {
+  content: Notification[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  hasNext: boolean;
+}
+
 export interface NotificationCount {
   unreadCount: number;
 }

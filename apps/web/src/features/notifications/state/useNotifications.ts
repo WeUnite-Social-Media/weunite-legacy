@@ -1,14 +1,24 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   deleteNotificationRequest,
-  getNotificationsRequest,
+  getNotificationsPageRequest,
   getUnreadCountRequest,
   markAllNotificationsAsReadRequest,
   markNotificationAsReadRequest,
 } from "@/features/notifications/api/notificationService";
+import {
+  flattenNotificationPages,
+  mapNotificationPages,
+  removeNotificationFromPages,
+  type NotificationPagesData,
+} from "@/features/notifications/lib/notificationCache";
 import type {
-  Notification,
   NotificationCount,
   NotificationResponse,
 } from "@/features/notifications/types/notification.types";
@@ -19,24 +29,6 @@ export const notificationKeys = {
   list: (userId: number) => [...notificationKeys.lists(), userId] as const,
   unreadCount: (userId: number) =>
     [...notificationKeys.all, "unread-count", userId] as const,
-};
-
-const markNotificationAsReadInCache = (
-  currentData: NotificationResponse<Notification[]> | undefined,
-  notificationId: number,
-) => {
-  if (!currentData?.success || !currentData.data) {
-    return currentData;
-  }
-
-  return {
-    ...currentData,
-    data: currentData.data.map((notification) =>
-      notification.id === notificationId
-        ? { ...notification, isRead: true }
-        : notification,
-    ),
-  };
 };
 
 const setUnreadCountInCache = (
@@ -54,9 +46,18 @@ const setUnreadCountInCache = (
 };
 
 export const useGetNotifications = (userId: number) => {
-  return useQuery({
+  const query = useInfiniteQuery({
     queryKey: notificationKeys.list(userId),
-    queryFn: () => getNotificationsRequest(userId),
+    queryFn: ({ pageParam }) =>
+      getNotificationsPageRequest(userId, { page: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) => {
+      if (!lastPage.success || !lastPage.data) {
+        return undefined;
+      }
+
+      return lastPage.data.hasNext ? lastPage.data.page + 1 : undefined;
+    },
     enabled: userId > 0,
     staleTime: 0,
     gcTime: 30 * 60 * 1000,
@@ -64,6 +65,11 @@ export const useGetNotifications = (userId: number) => {
     refetchOnMount: "always",
     retry: 2,
   });
+
+  return {
+    ...query,
+    notifications: flattenNotificationPages(query.data),
+  };
 };
 
 export const useGetUnreadCount = (userId: number) => {
@@ -95,10 +101,14 @@ export const useMarkNotificationAsRead = () => {
         return;
       }
 
-      queryClient.setQueryData<NotificationResponse<Notification[]>>(
+      queryClient.setQueryData<NotificationPagesData>(
         notificationKeys.list(variables.userId),
         (currentData) =>
-          markNotificationAsReadInCache(currentData, variables.notificationId),
+          mapNotificationPages(currentData, (notification) =>
+            notification.id === variables.notificationId
+              ? { ...notification, isRead: true }
+              : notification,
+          ),
       );
 
       queryClient.setQueryData<NotificationResponse<NotificationCount>>(
@@ -131,21 +141,13 @@ export const useMarkAllNotificationsAsRead = () => {
 
       toast.success(result.message || "Todas as notificacoes foram lidas!");
 
-      queryClient.setQueryData<NotificationResponse<Notification[]>>(
+      queryClient.setQueryData<NotificationPagesData>(
         notificationKeys.list(variables.userId),
-        (currentData) => {
-          if (!currentData?.success || !currentData.data) {
-            return currentData;
-          }
-
-          return {
-            ...currentData,
-            data: currentData.data.map((notification) => ({
-              ...notification,
-              isRead: true,
-            })),
-          };
-        },
+        (currentData) =>
+          mapNotificationPages(currentData, (notification) => ({
+            ...notification,
+            isRead: true,
+          })),
       );
 
       queryClient.setQueryData<NotificationResponse<NotificationCount>>(
@@ -172,34 +174,26 @@ export const useDeleteNotification = () => {
         return;
       }
 
-      queryClient.setQueryData<NotificationResponse<Notification[]>>(
+      const removedNotification = flattenNotificationPages(
+        queryClient.getQueryData<NotificationPagesData>(
+          notificationKeys.list(variables.userId),
+        ),
+      ).find((notification) => notification.id === variables.notificationId);
+
+      queryClient.setQueryData<NotificationPagesData>(
         notificationKeys.list(variables.userId),
-        (currentData) => {
-          if (!currentData?.success || !currentData.data) {
-            return currentData;
-          }
+        (currentData) =>
+          removeNotificationFromPages(currentData, variables.notificationId),
+      );
 
-          const removedNotification = currentData.data.find(
-            (notification) => notification.id === variables.notificationId,
-          );
-
-          queryClient.setQueryData<NotificationResponse<NotificationCount>>(
-            notificationKeys.unreadCount(variables.userId),
-            (currentCountData) =>
-              setUnreadCountInCache(
-                currentCountData,
-                (currentCountData?.data?.unreadCount ?? 0) -
-                  (removedNotification?.isRead ? 0 : 1),
-              ),
-          );
-
-          return {
-            ...currentData,
-            data: currentData.data.filter(
-              (notification) => notification.id !== variables.notificationId,
-            ),
-          };
-        },
+      queryClient.setQueryData<NotificationResponse<NotificationCount>>(
+        notificationKeys.unreadCount(variables.userId),
+        (currentCountData) =>
+          setUnreadCountInCache(
+            currentCountData,
+            (currentCountData?.data?.unreadCount ?? 0) -
+              (removedNotification?.isRead === false ? 1 : 0),
+          ),
       );
 
       toast.success(result.message || "Notificacao removida!");

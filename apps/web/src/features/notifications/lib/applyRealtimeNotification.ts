@@ -1,4 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
+import {
+  flattenNotificationPages,
+  prependNotificationToPages,
+  type NotificationPagesData,
+} from "@/features/notifications/lib/notificationCache";
 import { notificationKeys } from "@/features/notifications/state/useNotifications";
 import type {
   Notification,
@@ -6,40 +11,28 @@ import type {
   NotificationResponse,
 } from "@/features/notifications/types/notification.types";
 
+/**
+ * Applies a realtime notification to the cache: puts it on top of the first loaded page and bumps
+ * the unread counter. Returns false (touching nothing) when the id is already loaded, so a
+ * notification delivered twice never counts twice.
+ */
 export const applyRealtimeNotification = (
   queryClient: QueryClient,
   userId: number,
   notification: Notification,
 ): boolean => {
-  let isDuplicate = false;
-
-  queryClient.setQueryData<NotificationResponse<Notification[]>>(
-    notificationKeys.list(userId),
-    (currentData) => {
-      const currentNotifications =
-        currentData?.success && currentData.data ? currentData.data : [];
-
-      if (
-        currentNotifications.some(
-          (currentNotification) => currentNotification.id === notification.id,
-        )
-      ) {
-        isDuplicate = true;
-        return currentData;
-      }
-
-      return {
-        success: true,
-        data: [notification, ...currentNotifications],
-        message: currentData?.message ?? null,
-        error: null,
-      };
-    },
+  const listKey = notificationKeys.list(userId);
+  const loaded = flattenNotificationPages(
+    queryClient.getQueryData<NotificationPagesData>(listKey),
   );
 
-  if (isDuplicate) {
+  if (loaded.some((existing) => existing.id === notification.id)) {
     return false;
   }
+
+  queryClient.setQueryData<NotificationPagesData>(listKey, (currentData) =>
+    prependNotificationToPages(currentData, notification),
+  );
 
   queryClient.setQueryData<NotificationResponse<NotificationCount>>(
     notificationKeys.unreadCount(userId),

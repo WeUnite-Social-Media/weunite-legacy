@@ -1,7 +1,7 @@
 import { instance as axios } from "@/shared/api/http";
 import type {
-  Notification,
   NotificationCount,
+  NotificationPage,
   NotificationResponse,
 } from "@/features/notifications/types/notification.types";
 import { AxiosError } from "axios";
@@ -20,15 +20,23 @@ const buildErrorResponse = (
   };
 };
 
-export const getNotificationsRequest = async (
+export const NOTIFICATIONS_PAGE_SIZE = 20;
+
+export const getNotificationsPageRequest = async (
   userId: number,
-): Promise<NotificationResponse<Notification[]>> => {
+  {
+    page = 0,
+    size = NOTIFICATIONS_PAGE_SIZE,
+  }: { page?: number; size?: number } = {},
+): Promise<NotificationResponse<NotificationPage>> => {
   try {
-    const response = await axios.get(`/notifications/user/${userId}`);
+    const response = await axios.get(`/notifications/user/${userId}/page`, {
+      params: { page, size },
+    });
 
     return {
       success: true,
-      data: response.data as Notification[],
+      data: response.data as NotificationPage,
       message: "Notificacoes carregadas com sucesso!",
       error: null,
     };
@@ -41,7 +49,9 @@ export const getUnreadCountRequest = async (
   userId: number,
 ): Promise<NotificationResponse<NotificationCount>> => {
   try {
-    const response = await axios.get(`/notifications/user/${userId}/unread-count`);
+    const response = await axios.get(
+      `/notifications/user/${userId}/unread-count`,
+    );
 
     return {
       success: true,

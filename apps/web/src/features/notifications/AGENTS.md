@@ -24,6 +24,14 @@ This feature owns in-app notification UI, React Query state, and web-side realti
 - `components/NotificationList.tsx`
 - `state/useNotifications.ts`
 - `hooks/useNotificationRealtime.ts`
+- `lib/notificationCache.ts`
+
+## Pagination and cache
+
+- The list is an infinite query over `GET /notifications/user/{id}/page` (20 per page, `NotificationPage` envelope); `useGetNotifications` also returns the flattened, de-duplicated `notifications`.
+- Realtime events (`/topic/user/{id}/notifications`) are prepended to the first loaded page and bump the unread counter; the list is not refetched, since that would reload every page. The unread count comes from its own query, so "mark all as read" still shows when unread items are beyond the loaded pages.
+- Cache edits (mark as read, delete, prepend) go through the helpers in `lib/notificationCache.ts`.
+- Filters and search run client-side over the loaded pages; `NotificationList` keeps loading while its sentinel is visible.
 
 ## Validation
 

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Bell, CheckCheck, Filter, Search, X } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
@@ -20,10 +20,14 @@ import {
 import {
   useDeleteNotification,
   useGetNotifications,
+  useGetUnreadCount,
   useMarkAllNotificationsAsRead,
   useMarkNotificationAsRead,
 } from "@/features/notifications/state/useNotifications";
-import type { Notification, NotificationFilter } from "@/features/notifications/types/notification.types";
+import type {
+  Notification,
+  NotificationFilter,
+} from "@/features/notifications/types/notification.types";
 
 const PeriodHeader = ({ children }: { children: string }) => (
   <div className="sticky top-0 z-10 border-b bg-background/95 px-4 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/80">
@@ -40,30 +44,33 @@ export const NotificationList = ({
 }) => {
   const userId = useAuthStore((state) => state.user?.id);
   const { maxLeftSideBar } = useBreakpoints();
-  const [internalFilter, setInternalFilter] = useState<NotificationFilter>("all");
+  const [internalFilter, setInternalFilter] =
+    useState<NotificationFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [showSearch, setShowSearch] = useState(false);
 
   const activeFilter = externalFilter || internalFilter;
   const numericUserId = userId ? Number(userId) : 0;
 
-  const { data: notificationsResponse, isLoading } =
-    useGetNotifications(numericUserId);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const {
+    notifications,
+    isLoading,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useGetNotifications(numericUserId);
+  const { data: unreadCountResponse } = useGetUnreadCount(numericUserId);
   const { mutate: markAsRead } = useMarkNotificationAsRead();
   const { mutate: markAllAsRead } = useMarkAllNotificationsAsRead();
   const { mutate: deleteNotification } = useDeleteNotification();
 
-  const notifications = useMemo(
-    () =>
-      notificationsResponse?.success && notificationsResponse.data
-        ? notificationsResponse.data
-        : [],
-    [notificationsResponse],
-  );
-
   const filteredNotifications = useMemo(() => {
     return notifications.filter((notification) => {
-      const matchesFilter = matchesNotificationFilter(notification, activeFilter);
+      const matchesFilter = matchesNotificationFilter(
+        notification,
+        activeFilter,
+      );
       const normalizedQuery = searchQuery.trim().toLowerCase();
 
       if (!normalizedQuery) {
@@ -83,7 +90,31 @@ export const NotificationList = ({
     [filteredNotifications],
   );
 
-  const hasUnread = notifications.some((notification) => !notification.isRead);
+  // The server count covers notifications beyond the loaded pages.
+  const hasUnread =
+    (unreadCountResponse?.data?.unreadCount ?? 0) > 0 ||
+    notifications.some((notification) => !notification.isRead);
+
+  useEffect(() => {
+    const currentTarget = loadMoreRef.current;
+
+    if (!currentTarget || !hasNextPage) {
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && !isFetchingNextPage) {
+          void fetchNextPage();
+        }
+      },
+      { rootMargin: "200px 0px" },
+    );
+
+    observer.observe(currentTarget);
+
+    return () => observer.disconnect();
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage, isLoading]);
 
   const handleMarkAsRead = (notificationId: number) => {
     markAsRead({ userId: numericUserId, notificationId });
@@ -259,9 +290,20 @@ export const NotificationList = ({
           <div>
             {renderNotificationGroup("Hoje", groupedNotifications.today)}
             {renderNotificationGroup("Ontem", groupedNotifications.yesterday)}
-            {renderNotificationGroup("Esta semana", groupedNotifications.thisWeek)}
+            {renderNotificationGroup(
+              "Esta semana",
+              groupedNotifications.thisWeek,
+            )}
             {renderNotificationGroup("Antigas", groupedNotifications.older)}
           </div>
+        )}
+
+        {/* Infinite scroll: loads the next page when this marker nears the viewport. */}
+        {hasNextPage && <div ref={loadMoreRef} className="h-1 w-full" />}
+        {isFetchingNextPage && (
+          <p className="py-3 text-center text-xs text-muted-foreground">
+            Carregando...
+          </p>
         )}
       </div>
     </div>
