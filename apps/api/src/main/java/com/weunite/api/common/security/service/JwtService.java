@@ -1,5 +1,6 @@
 package com.weunite.api.common.security.service;
 
+import com.weunite.api.common.config.JwtConfig;
 import com.weunite.api.users.domain.User;
 import java.time.Instant;
 import java.util.stream.Collectors;
@@ -33,7 +34,7 @@ public class JwtService {
             .claims(
                 userClaims -> {
                   userClaims.put(
-                      "role",
+                      JwtConfig.ROLE_CLAIM,
                       user.getRole().stream()
                           .map(role -> role.getName())
                           .collect(Collectors.toList()));

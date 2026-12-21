@@ -2,6 +2,7 @@ package com.weunite.api.posts.controller;
 
 import com.weunite.api.common.response.ResponseDTO;
 import com.weunite.api.common.security.service.AuthenticatedUserService;
+import com.weunite.api.common.security.web.CurrentUserId;
 import com.weunite.api.posts.dto.FeedPostSummaryDTO;
 import com.weunite.api.posts.dto.PostDTO;
 import com.weunite.api.posts.dto.PostRequestDTO;
@@ -13,6 +14,7 @@ import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.validation.annotation.Validated;
@@ -37,6 +39,10 @@ public class PostController {
     this.authenticatedUserService = authenticatedUserService;
   }
 
+  /**
+   * @deprecated Use {@code POST /api/posts/create}; the caller's id now comes from the token.
+   */
+  @Deprecated
   @PostMapping(value = "/create/{userId}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ResponseEntity<ResponseDTO<PostDTO>> createPost(
       @AuthenticationPrincipal Jwt jwt,
@@ -48,6 +54,11 @@ public class PostController {
     return ResponseEntity.status(HttpStatus.OK).body(createdPost);
   }
 
+  /**
+   * @deprecated Use {@code PUT /api/posts/update/{postId}}; the caller's id now comes from the
+   *     token.
+   */
+  @Deprecated
   @PutMapping("/update/{userId}/{postId}")
   public ResponseEntity<ResponseDTO<PostDTO>> updatePost(
       @AuthenticationPrincipal Jwt jwt,
@@ -99,6 +110,11 @@ public class PostController {
     return ResponseEntity.status(HttpStatus.OK).body(posts);
   }
 
+  /**
+   * @deprecated Use {@code DELETE /api/posts/delete/{postId}}; the caller's id now comes from the
+   *     token.
+   */
+  @Deprecated
   @DeleteMapping("/delete/{userId}/{postId}")
   public ResponseEntity<ResponseDTO<PostDTO>> deletePost(
       @AuthenticationPrincipal Jwt jwt, @PathVariable Long userId, @PathVariable Long postId) {
@@ -107,11 +123,49 @@ public class PostController {
     return ResponseEntity.status(HttpStatus.OK).body(post);
   }
 
+  /**
+   * @deprecated Use {@code POST /api/posts/repost/{postId}}; the caller's id now comes from the
+   *     token.
+   */
+  @Deprecated
   @PostMapping("/repost/{userId}/{postId}")
   public ResponseEntity<ResponseDTO<RepostDTO>> toggleRepost(
       @AuthenticationPrincipal Jwt jwt, @PathVariable Long userId, @PathVariable Long postId) {
     Long authenticatedUserId = authenticatedUserService.requireMatchingUserId(jwt, userId);
     ResponseDTO<RepostDTO> repost = repostService.toggleRepost(authenticatedUserId, postId);
     return ResponseEntity.status(HttpStatus.OK).body(repost);
+  }
+
+  @PreAuthorize("isAuthenticated()")
+  @PostMapping(value = "/create", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  public ResponseEntity<ResponseDTO<PostDTO>> createMyPost(
+      @CurrentUserId Long userId,
+      @RequestPart("post") @Valid PostRequestDTO post,
+      @RequestPart(value = "image", required = false) MultipartFile image) {
+    return ResponseEntity.ok(postService.createPost(userId, post, image));
+  }
+
+  @PreAuthorize("isAuthenticated()")
+  @PutMapping("/update/{postId}")
+  public ResponseEntity<ResponseDTO<PostDTO>> updateMyPost(
+      @CurrentUserId Long userId,
+      @PathVariable Long postId,
+      @RequestPart("post") @Valid PostRequestDTO post,
+      @RequestPart(value = "image", required = false) MultipartFile image) {
+    return ResponseEntity.ok(postService.updatePost(userId, postId, post, image));
+  }
+
+  @PreAuthorize("isAuthenticated()")
+  @DeleteMapping("/delete/{postId}")
+  public ResponseEntity<ResponseDTO<PostDTO>> deleteMyPost(
+      @CurrentUserId Long userId, @PathVariable Long postId) {
+    return ResponseEntity.ok(postService.deletePost(userId, postId));
+  }
+
+  @PreAuthorize("isAuthenticated()")
+  @PostMapping("/repost/{postId}")
+  public ResponseEntity<ResponseDTO<RepostDTO>> toggleMyRepost(
+      @CurrentUserId Long userId, @PathVariable Long postId) {
+    return ResponseEntity.ok(repostService.toggleRepost(userId, postId));
   }
 }

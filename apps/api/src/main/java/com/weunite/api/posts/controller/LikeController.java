@@ -2,12 +2,14 @@ package com.weunite.api.posts.controller;
 
 import com.weunite.api.common.response.ResponseDTO;
 import com.weunite.api.common.security.service.AuthenticatedUserService;
+import com.weunite.api.common.security.web.CurrentUserId;
 import com.weunite.api.follow.service.PrivateAccountGuard;
 import com.weunite.api.posts.dto.LikeDTO;
 import com.weunite.api.posts.service.LikeService;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
@@ -29,6 +31,11 @@ public class LikeController {
     this.authenticatedUserService = authenticatedUserService;
   }
 
+  /**
+   * @deprecated Use {@code POST /api/likes/toggleLike/{postId}}; the caller's id now comes from the
+   *     token.
+   */
+  @Deprecated
   @PostMapping("/toggleLike/{userId}/{postId}")
   public ResponseEntity<ResponseDTO<LikeDTO>> toggleLike(
       @AuthenticationPrincipal Jwt jwt, @PathVariable Long userId, @PathVariable Long postId) {
@@ -37,6 +44,11 @@ public class LikeController {
     return ResponseEntity.status(HttpStatus.OK).body(result);
   }
 
+  /**
+   * @deprecated Use {@code POST /api/likes/toggleLikeComment/{commentId}}; the caller's id now
+   *     comes from the token.
+   */
+  @Deprecated
   @PostMapping("/toggleLikeComment/{userId}/{commentId}")
   public ResponseEntity<ResponseDTO<LikeDTO>> toggleLikeComment(
       @AuthenticationPrincipal Jwt jwt, @PathVariable Long userId, @PathVariable Long commentId) {
@@ -68,5 +80,19 @@ public class LikeController {
     privateAccountGuard.requireAccess(authenticatedUserService.getUserIdOrNull(jwt), userId);
     ResponseDTO<List<LikeDTO>> result = likeService.getLikes(userId, page, size);
     return ResponseEntity.status(HttpStatus.OK).body(result);
+  }
+
+  @PreAuthorize("isAuthenticated()")
+  @PostMapping("/toggleLike/{postId}")
+  public ResponseEntity<ResponseDTO<LikeDTO>> toggleMyLike(
+      @CurrentUserId Long userId, @PathVariable Long postId) {
+    return ResponseEntity.ok(likeService.toggleLike(userId, postId));
+  }
+
+  @PreAuthorize("isAuthenticated()")
+  @PostMapping("/toggleLikeComment/{commentId}")
+  public ResponseEntity<ResponseDTO<LikeDTO>> toggleMyCommentLike(
+      @CurrentUserId Long userId, @PathVariable Long commentId) {
+    return ResponseEntity.ok(likeService.toggleLikeComment(userId, commentId));
   }
 }

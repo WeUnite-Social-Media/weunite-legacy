@@ -28,18 +28,35 @@ public class AuthenticatedUserService {
     return authenticatedUserId;
   }
 
-  public String requireMatchingUsername(Jwt jwt, String requestedUsername) {
-    Long authenticatedUserId = requireUserId(jwt);
-    User authenticatedUser =
-        userRepository
-            .findById(authenticatedUserId)
-            .orElseThrow(() -> new UnauthorizedException("Usuario autenticado nao encontrado"));
+  /**
+   * For legacy requests that may still send the caller's id in a query parameter or body: the
+   * token's id is used, and an id that was sent must match it.
+   */
+  public Long requireMatchingUserIdIfPresent(Jwt jwt, Long requestedUserId) {
+    return requestedUserId == null
+        ? requireUserId(jwt)
+        : requireMatchingUserId(jwt, requestedUserId);
+  }
 
-    if (!authenticatedUser.getUsername().equalsIgnoreCase(requestedUsername)) {
+  public String requireMatchingUsername(Jwt jwt, String requestedUsername) {
+    String authenticatedUsername = requireUsername(requireUserId(jwt));
+
+    if (!authenticatedUsername.equalsIgnoreCase(requestedUsername)) {
       throw new ForbiddenException("Acao nao permitida para outro usuario");
     }
 
-    return authenticatedUser.getUsername();
+    return authenticatedUsername;
+  }
+
+  /**
+   * Current username of the authenticated user. Looked up by id rather than read from the token
+   * subject, because the username can change after the token was issued.
+   */
+  public String requireUsername(Long authenticatedUserId) {
+    return userRepository
+        .findById(authenticatedUserId)
+        .map(User::getUsername)
+        .orElseThrow(() -> new UnauthorizedException("Usuario autenticado nao encontrado"));
   }
 
   public Long requireUserId(Jwt jwt) {

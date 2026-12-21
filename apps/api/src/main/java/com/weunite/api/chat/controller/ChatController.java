@@ -14,6 +14,7 @@ import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Controller;
@@ -56,6 +57,7 @@ public class ChatController {
         "/topic/conversation/" + request.conversationId() + "/read", request.userId());
   }
 
+  @PreAuthorize("isAuthenticated()")
   @DeleteMapping("/messages/{messageId}")
   @ResponseBody
   public ResponseEntity<Map<String, Object>> deleteMessage(
@@ -80,14 +82,16 @@ public class ChatController {
     return ResponseEntity.ok(Map.of("success", true));
   }
 
+  /** The {@code userId} parameter is optional and deprecated: the token identifies the editor. */
+  @PreAuthorize("isAuthenticated()")
   @PutMapping("/messages/{messageId}")
   @ResponseBody
   public ResponseEntity<MessageDTO> editMessage(
       @AuthenticationPrincipal Jwt jwt,
       @PathVariable Long messageId,
-      @RequestParam Long userId,
+      @RequestParam(required = false) Long userId,
       @RequestParam String content) {
-    Long authenticatedUserId = authenticatedUserService.requireMatchingUserId(jwt, userId);
+    Long authenticatedUserId = authenticatedUserService.requireMatchingUserIdIfPresent(jwt, userId);
     MessageDTO editedMessage = messageService.editMessage(messageId, authenticatedUserId, content);
 
     messagingTemplate.convertAndSend(
@@ -96,15 +100,18 @@ public class ChatController {
     return ResponseEntity.ok(editedMessage);
   }
 
+  /** The {@code senderId} parameter is optional and deprecated: the token identifies the sender. */
+  @PreAuthorize("isAuthenticated()")
   @PostMapping("/messages/upload")
   @ResponseBody
   public ResponseEntity<?> uploadFile(
       @AuthenticationPrincipal Jwt jwt,
       @RequestParam("file") MultipartFile file,
       @RequestParam("conversationId") Long conversationId,
-      @RequestParam("senderId") Long senderId) {
+      @RequestParam(value = "senderId", required = false) Long requestedSenderId) {
     try {
-      authenticatedUserService.requireMatchingUserId(jwt, senderId);
+      Long senderId =
+          authenticatedUserService.requireMatchingUserIdIfPresent(jwt, requestedSenderId);
 
       if (file.isEmpty()) {
         return ResponseEntity.badRequest().body(Map.of("error", "Arquivo vazio"));
